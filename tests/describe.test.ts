@@ -204,6 +204,25 @@ describe("describeUpdate wording", () => {
     expect(words(out)).toBeLessThanOrEqual(60);
   });
 
+  it("only mentions flipped squares when a few flip or a bomb goes off, not for one square", () => {
+    const quiet = summarizeSince(game, 50, 100, 3);
+    const one = describeUpdate(
+      { ...quiet, flipped: 1, bombs: 0 },
+      stateAt(game, 100),
+    );
+    expect(one).not.toMatch(/color|bomb/i);
+    const many = describeUpdate(
+      { ...quiet, flipped: 9, bombs: 0 },
+      stateAt(game, 100),
+    );
+    expect(many).toMatch(/9 squares change color/);
+    const bomb = describeUpdate(
+      { ...quiet, flipped: 0, bombs: 2 },
+      stateAt(game, 100),
+    );
+    expect(bomb).toMatch(/2 bombs go off/);
+  });
+
   it("calls a drawn game a draw, without picking a winner", () => {
     const last = game.turns.length - 1;
     const final = describeUpdate(

@@ -20,6 +20,21 @@ import type { Side } from "@/lib/cast/types";
 const MAX_WORDS = 60;
 /** Stop adding optional sentences here, to stay safely under MAX_WORDS. */
 const SOFT_LIMIT = 54;
+/** Squares that changed color before it is worth saying. */
+const MIN_FLIPS = 5;
+
+/**
+ * Short openings for a quiet stretch. The story after them depends on the
+ * game, so on its own it can repeat; these rotate with the line number, so two
+ * quiet lines in a row never start the same way.
+ */
+const LEAD_INS = [
+  "A breather here.",
+  "Let's take stock.",
+  "Quiet moment.",
+  "Hold your breath.",
+  "Steady now.",
+];
 
 const wordCount = (text: string) =>
   text.trim().split(/\s+/).filter(Boolean).length;
@@ -189,7 +204,8 @@ function changes(update: LiveUpdate, state: LiveState): string[] {
   const swing = swingFact(update, state);
   if (swing) facts.push(swing);
 
-  if (facts.length < 2 && (update.bombs > 0 || update.flipped > 0)) {
+  // A square or two flipping is not news. Say it only when a few flip or a bomb goes.
+  if (facts.length < 2 && (update.bombs > 0 || update.flipped >= MIN_FLIPS)) {
     const bombs =
       update.bombs > 0
         ? update.bombs === 1
@@ -197,7 +213,7 @@ function changes(update: LiveUpdate, state: LiveState): string[] {
           : `${update.bombs} bombs go off`
         : "";
     const flips =
-      update.flipped > 0
+      update.flipped >= MIN_FLIPS
         ? `${squares(update.flipped)} ${update.flipped === 1 ? "changes" : "change"} color`
         : "";
     const happened = [bombs, flips].filter(Boolean).join(" and ");
@@ -361,7 +377,9 @@ export function describeUpdate(update: LiveUpdate, state: LiveState): string {
     default: {
       const facts = changes(update, state);
       return assemble(update, state, [
-        ...(facts.length > 0 ? facts : [story(update, state)]),
+        ...(facts.length > 0
+          ? facts
+          : [pick(LEAD_INS, update.line), story(update, state)]),
         ...(update.showScore ? [scoreSentence(update, state)] : []),
       ]);
     }
