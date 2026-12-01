@@ -8,6 +8,11 @@
 // score only when update.showScore is true, and uses nothing but `update` and
 // `state`, which only know the game so far. So it cannot spoil the result:
 // only the "final" and "postgame" updates say who won.
+//
+// Nothing is made up. Every sentence states a fact that is in `update` or
+// `state`, in neutral words. The excitement comes from the energy tag and the
+// commentator's persona, never from a claim here ("unbelievable", "chasing",
+// "needs an answer" and the like say things the data does not).
 import {
   ENERGY_TAGS,
   TREND_TURNS,
@@ -24,16 +29,17 @@ const SOFT_LIMIT = 54;
 const MIN_FLIPS = 5;
 
 /**
- * Short openings for a quiet stretch. The story after them depends on the
- * game, so on its own it can repeat; these rotate with the line number, so two
- * quiet lines in a row never start the same way.
+ * Openings for a quiet stretch. Each one is true whenever there is nothing
+ * to report: no lead change, no big swing and no bombs (a quiet update has
+ * none of them). They rotate with the line number, so two quiet lines in a
+ * row never start the same way.
  */
-const LEAD_INS = [
-  "A breather here.",
-  "Let's take stock.",
-  "Quiet moment.",
-  "Hold your breath.",
-  "Steady now.",
+const NOTHING_NEW = [
+  "No lead change since your last line.",
+  "No big swing since your last line.",
+  "No bombs since your last line.",
+  "Since your last line there was no lead change, swing or bombs.",
+  "No swing or bombs since your last line.",
 ];
 
 const wordCount = (text: string) =>
@@ -46,6 +52,8 @@ function pick<T>(options: T[], n: number): T {
 
 const squares = (n: number) => `${n} square${n === 1 ? "" : "s"}`;
 const other = (side: Side): Side => (side === "red" ? "blue" : "red");
+const capitalize = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
 
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,9 +69,9 @@ function gapText(gap: number, state: LiveState) {
     : `${gap > 0 ? state.red : state.blue} ahead by ${Math.abs(gap)}`;
 }
 
-/** "Ada adds 20 squares" or "Bo drops 3 squares" (flips can take squares away). */
-function change(name: string, n: number) {
-  return n >= 0 ? `${name} adds ${squares(n)}` : `${name} drops ${squares(-n)}`;
+/** "Ada added 20 squares" or "Bo lost 3 squares" (flips can take squares away). */
+function added(name: string, n: number) {
+  return n >= 0 ? `${name} added ${squares(n)}` : `${name} lost ${squares(-n)}`;
 }
 
 /** The score sentence, worded differently from line to line. */
@@ -105,7 +113,7 @@ function assemble(
     : text;
 }
 
-/** Before turn 0: who plays, and what each one has at stake. */
+/** Before turn 0: who plays, and each player's record from the other games. */
 function pregame(update: LiveUpdate, state: LiveState): string[] {
   const side = (s: Side, color: string) => {
     const stake = state.stakes[s];
@@ -114,37 +122,39 @@ function pregame(update: LiveUpdate, state: LiveState): string[] {
       : `${state[s]} takes ${color}.`;
   };
   const { red, blue } = state.stakes;
-  const gap =
-    red && blue
-      ? Math.abs(red.points - blue.points) === 0
-        ? "Level on points, so every square matters."
-        : `Only ${Math.abs(red.points - blue.points)} points apart, so every square matters.`
-      : "Nobody knows who has the edge yet.";
+  const apart = red && blue ? Math.abs(red.points - blue.points) : null;
   return [
     pick(
       [
-        "Welcome to the arena!",
-        "Good evening, Color Wars fans!",
-        "Here we are, the big one!",
+        "Time for a Color Wars game.",
+        "Welcome to Color Wars!",
+        "Here is the matchup.",
       ],
       update.line,
     ),
     side("red", "red"),
     side("blue", "blue"),
-    gap,
+    // Said only when both records are known.
+    ...(apart === null
+      ? []
+      : [
+          apart === 0
+            ? "They are level on points."
+            : `They are ${apart} points apart in the standings.`,
+        ]),
   ];
 }
 
 /** The first update of the game. */
 function start(update: LiveUpdate, state: LiveState): string[] {
   const open = pick(
-    ["And we're off!", "Here we go!", "The board is live!", "Underway!"],
+    ["And we're off!", "Here we go!", "The game begins!", "Underway!"],
     update.line,
   );
   const first =
     update.turn === 0
-      ? `${state.red} takes red, ${state.blue} takes blue, and the board is wide open.`
-      : `${state.red} grabs ${squares(update.gained.red)}, ${state.blue} ${squares(update.gained.blue)}, in the first ${update.turn} turns.`;
+      ? `${state.red} is on red and ${state.blue} is on blue.`
+      : `${added(state.red, update.gained.red)} and ${added(state.blue, update.gained.blue)} in the first ${update.turn} turns.`;
   // The first update can cover several turns, so it can have a swing too.
   const swing = swingFact(update, state);
   return [
@@ -166,10 +176,10 @@ function changes(update: LiveUpdate, state: LiveState): string[] {
     facts.push(
       pick(
         [
-          `${c} was ${behind} squares down and now leads!`,
-          `Comeback! ${c} trailed by ${behind} and is in front.`,
-          `${c} climbs out of a ${behind}-square hole and takes the lead!`,
-          `Unbelievable, ${c} erased a ${behind}-square gap and leads!`,
+          `${c} was ${behind} squares behind and now leads.`,
+          `Comeback: ${c} was ${behind} squares behind and is now in front.`,
+          `${c} has taken the lead after being ${behind} squares behind.`,
+          `${c} turned a ${behind}-square deficit into the lead.`,
         ],
         n,
       ),
@@ -183,18 +193,18 @@ function changes(update: LiveUpdate, state: LiveState): string[] {
       count === 1
         ? pick(
             [
-              `${l} takes the lead from ${o}!`,
-              `New leader: ${l} moves ahead of ${o}!`,
-              `${o} loses the lead, and ${l} is in front!`,
-              `The lead changes hands, and ${l} edges past ${o}!`,
+              `${l} takes the lead from ${o}.`,
+              `New leader: ${l} moves ahead of ${o}.`,
+              `${o} loses the lead, and ${l} is in front.`,
+              `The lead changes hands, and ${l} moves ahead of ${o}.`,
             ],
             n,
           )
         : pick(
             [
-              `The lead swaps ${count} times, and ${l} ends up ahead of ${o}!`,
-              `Back and forth, ${count} lead changes, with ${l} in front of ${o} now!`,
-              `${count} lead changes in a flash, and it is ${l} on top of ${o}!`,
+              `The lead changes hands ${count} times, and ${l} is ahead of ${o} now.`,
+              `${count} lead changes since your last line, with ${l} in front of ${o} now.`,
+              `Back and forth: ${count} lead changes, and ${l} leads ${o} now.`,
             ],
             n,
           ),
@@ -204,26 +214,26 @@ function changes(update: LiveUpdate, state: LiveState): string[] {
   const swing = swingFact(update, state);
   if (swing) facts.push(swing);
 
-  // A square or two flipping is not news. Say it only when a few flip or a bomb goes.
+  // A square or two flipping is not news. Say it only when a few flip or a bomb goes off.
   if (facts.length < 2 && (update.bombs > 0 || update.flipped >= MIN_FLIPS)) {
     const bombs =
       update.bombs > 0
         ? update.bombs === 1
-          ? "a bomb goes off"
-          : `${update.bombs} bombs go off`
+          ? "a bomb went off"
+          : `${update.bombs} bombs went off`
         : "";
     const flips =
       update.flipped >= MIN_FLIPS
-        ? `${squares(update.flipped)} ${update.flipped === 1 ? "changes" : "change"} color`
+        ? `${squares(update.flipped)} changed color`
         : "";
     const happened = [bombs, flips].filter(Boolean).join(" and ");
     facts.push(
       pick(
         [
-          `Look at the board, ${happened}.`,
+          `${capitalize(happened)}.`,
+          `On the board, ${happened}.`,
           `Meanwhile, ${happened}.`,
-          `The board is shifting, ${happened}.`,
-          `Right now ${happened}.`,
+          `During this stretch, ${happened}.`,
         ],
         n,
       ),
@@ -239,16 +249,16 @@ function swingFact(update: LiveUpdate, state: LiveState): string | null {
   const amount = update.swing.amount;
   return pick(
     [
-      `${s} swings the gap by ${amount} squares in a few turns.`,
-      `A ${amount}-square swing for ${s} in just a few turns!`,
-      `${s} rips ${amount} squares off the gap in moments!`,
-      `The gap moves ${amount} squares ${s}'s way, fast.`,
+      `${s} moves the gap by ${amount} squares in a few turns.`,
+      `A ${amount}-square swing for ${s} in a few turns.`,
+      `The gap shifts ${amount} squares toward ${s} in a few turns.`,
+      `${s} gains ${amount} squares on the gap in a few turns.`,
     ],
     update.line + 1,
   );
 }
 
-/** Nothing new happened: a story from the running stats of the game so far. */
+/** Nothing new happened: one fact from the running stats of the game so far. */
 function story(update: LiveUpdate, state: LiveState): string {
   const { red, blue } = state;
   const gapNow = state.score.red - state.score.blue;
@@ -261,29 +271,27 @@ function story(update: LiveUpdate, state: LiveState): string {
     );
   if (update.gained.red !== 0 || update.gained.blue !== 0)
     candidates.push(
-      `${change(red, update.gained.red)}, ${change(blue, update.gained.blue)}.`,
+      `${added(red, update.gained.red)}, ${added(blue, update.gained.blue)}.`,
     );
   if (state.stalled) {
     const stuck = state[state.stalled.side];
     const moving = state[other(state.stalled.side)];
     candidates.push(
-      `${stuck} has not added a square in ${state.stalled.turns} turns, while ${moving} carries on.`,
+      `${stuck} has not added a square in ${state.stalled.turns} turns, and ${added(moving, state.momentum[other(state.stalled.side)])} in the last ${TREND_TURNS} turns.`,
     );
   }
   const { momentum } = state;
-  if (momentum.red !== momentum.blue) {
-    const ahead: Side = momentum.red > momentum.blue ? "red" : "blue";
+  if (momentum.red !== momentum.blue)
     candidates.push(
-      `The momentum is with ${state[ahead]}, ${momentum[ahead]} squares to ${momentum[other(ahead)]} over the last ${TREND_TURNS} turns, and ${state[other(ahead)]} is hanging on.`,
+      `In the last ${TREND_TURNS} turns, ${added(red, momentum.red)} and ${added(blue, momentum.blue)}.`,
     );
-  }
   if (state.longestLead)
     candidates.push(
-      `${state[state.longestLead.side]} has held the lead for ${state.longestLead.turns} turns, the longest so far, with ${state[other(state.longestLead.side)]} chasing.`,
+      `${state[state.longestLead.side]}'s longest lead so far is ${state.longestLead.turns} turns, over ${state[other(state.longestLead.side)]}.`,
     );
   if (state.biggestSwing)
     candidates.push(
-      `The biggest swing so far is ${state[state.biggestSwing.side]}'s ${state.biggestSwing.amount} squares, and ${state[other(state.biggestSwing.side)]} needs an answer.`,
+      `The biggest swing so far was ${state.biggestSwing.amount} squares, in ${state[state.biggestSwing.side]}'s favor over ${state[other(state.biggestSwing.side)]}.`,
     );
   if (state.leadChanges > 0)
     candidates.push(
@@ -291,7 +299,7 @@ function story(update: LiveUpdate, state: LiveState): string {
     );
   if (state.leader)
     candidates.push(
-      `${state[state.leader]} is in front, ${state[other(state.leader)]} stalking.`,
+      `${state[state.leader]} is in front of ${state[other(state.leader)]}.`,
     );
   candidates.push(
     `${state.painted} percent of the board is painted, with ${turnsLeft} turns left for ${red} and ${blue}.`,
@@ -322,7 +330,11 @@ function resultText(state: LiveState, wrapUp: boolean): string {
 /** The last turn: the game is over, and who won. */
 function final(update: LiveUpdate, state: LiveState): string[] {
   const open = pick(
-    ["And that's it!", "The game is over!", "It's all done!", "Time!"],
+    [
+      "The game is over!",
+      "That's the end of the game.",
+      "The last turn is done.",
+    ],
     update.line,
   );
   const swing = swingFact(update, state);
@@ -350,7 +362,7 @@ function postgame(update: LiveUpdate, state: LiveState): string[] {
     );
   facts.push(`${state.painted} percent of the board got painted.`);
   const open = pick(
-    ["That's the game!", "What a match!", "And we're done!"],
+    ["That's the game!", "That's the match.", "The game is done."],
     update.line,
   );
   return [
@@ -379,7 +391,7 @@ export function describeUpdate(update: LiveUpdate, state: LiveState): string {
       return assemble(update, state, [
         ...(facts.length > 0
           ? facts
-          : [pick(LEAD_INS, update.line), story(update, state)]),
+          : [pick(NOTHING_NEW, update.line), story(update, state)]),
         ...(update.showScore ? [scoreSentence(update, state)] : []),
       ]);
     }

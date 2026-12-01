@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { describeUpdate } from "@/lib/cast/describe";
 import {
   ENERGY_TAGS,
+  TREND_TURNS,
   type LiveUpdate,
   postgameUpdate,
   pregameUpdate,
@@ -93,6 +94,52 @@ describe("describeUpdate on real games", () => {
             RESULT_WORDS,
           );
       }
+    }
+  });
+
+  it("makes nothing up: no hype or claims the data does not back", async () => {
+    // Words that said more than the data does (the excitement comes from the
+    // energy tag and the persona, never from these updates).
+    const MADE_UP =
+      /unbelievable|\brips?\b|stalk|\bchas(?:e|es|ing)\b|hanging on|needs an answer|carries on|breather|hold your breath|steady now|big one|every square matters|good evening|wide open|blinks|nobody knows|\bhole\b|erased|\bedges? past\b|in a flash|in moments|take stock|quiet moment/i;
+    for (const id of ["r01-s01", "r01-s02", "r01-s04"]) {
+      const game = await loadGame(id);
+      for (const every of [25, 45, 90])
+        for (const item of broadcast(game, every))
+          expect(text(game, item), `${id} every ${every}`).not.toMatch(MADE_UP);
+    }
+  });
+
+  it("says no number that is not in the data", async () => {
+    const numbersIn = (value: unknown) =>
+      (JSON.stringify(value).match(/\d+/g) ?? []).map(Number);
+    for (const id of ["r01-s01", "r01-s02", "r01-s04", "r02-s01"].filter((id) =>
+      listGames().some((g) => g.id === id),
+    )) {
+      const game = await loadGame(id);
+      for (const every of [25, 45, 90])
+        for (const item of broadcast(game, every)) {
+          const state = stateAt(game, item.index);
+          const { update } = item;
+          // Everything in the update and the state, plus the few sums the text works out.
+          const allowed = new Set<number>([
+            ...numbersIn(update),
+            ...numbersIn(state),
+            Math.abs(state.score.red - state.score.blue),
+            Math.abs(update.gapThen),
+            state.lastTurn - state.turn,
+            TREND_TURNS, // the look-back window of the momentum numbers
+            ...(state.stakes.red && state.stakes.blue
+              ? [Math.abs(state.stakes.red.points - state.stakes.blue.points)]
+              : []),
+          ]);
+          const out = describeUpdate(update, state).replace(/^\[[^\]]*\]/, "");
+          for (const n of (out.match(/\d+/g) ?? []).map(Number))
+            expect(
+              allowed.has(n),
+              `${id} line ${update.line}: ${n} in "${out}"`,
+            ).toBe(true);
+        }
     }
   });
 
@@ -210,17 +257,17 @@ describe("describeUpdate wording", () => {
       { ...quiet, flipped: 1, bombs: 0 },
       stateAt(game, 100),
     );
-    expect(one).not.toMatch(/color|bomb/i);
+    expect(one).not.toMatch(/changed color|bombs? went off/i);
     const many = describeUpdate(
       { ...quiet, flipped: 9, bombs: 0 },
       stateAt(game, 100),
     );
-    expect(many).toMatch(/9 squares change color/);
+    expect(many).toMatch(/9 squares changed color/);
     const bomb = describeUpdate(
       { ...quiet, flipped: 0, bombs: 2 },
       stateAt(game, 100),
     );
-    expect(bomb).toMatch(/2 bombs go off/);
+    expect(bomb).toMatch(/2 bombs went off/);
   });
 
   it("calls a drawn game a draw, without picking a winner", () => {
